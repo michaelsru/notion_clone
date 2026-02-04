@@ -1,4 +1,4 @@
-export type BlockType = 'text' | 'h1' | 'h2' | 'h3' | 'todo' | 'image' | 'divider';
+export type BlockType = 'text' | 'h1' | 'h2' | 'h3' | 'todo' | 'image' | 'divider' | 'bullet';
 
 export interface BlockProperties {
   // Image specific

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { Block, BlockProps, BlockType } from '../types';
+import { BlockProps, BlockType } from '../types';
 import { ContentBlock } from './blocks/ContentBlock';
 import { TodoBlock } from './blocks/TodoBlock';
 import { ImageBlock } from './blocks/ImageBlock';
+import { BulletBlock } from './blocks/BulletBlock';
 import { BlockWrapper } from './blocks/BlockWrapper';
 
 // Registry Pattern: easy to extend
@@ -15,6 +16,7 @@ const BlockComponents: Record<BlockType, React.FC<BlockProps>> = {
   h3: ContentBlock,
   todo: TodoBlock,
   image: ImageBlock,
+  bullet: BulletBlock,
   divider: () => <hr className="my-4 border-gray-200" />
 };
 
@@ -37,6 +39,10 @@ export const BlockRenderer: React.FC<BlockProps> = (props) => {
 
   const Component = BlockComponents[props.block.type] || BlockComponents['text'];
 
+  const handleAddBlock = useCallback((type: BlockType) => {
+    props.addBlock(props.block.id, type);
+  }, [props.addBlock, props.block.id]);
+
   return (
     <BlockWrapper
       ref={setNodeRef}
@@ -44,6 +50,7 @@ export const BlockRenderer: React.FC<BlockProps> = (props) => {
       attributes={attributes}
       listeners={listeners}
       isDragging={isDragging}
+      onAddBlock={handleAddBlock}
     >
       <Component {...props} />
     </BlockWrapper>
