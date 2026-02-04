@@ -96,7 +96,7 @@ export const ContentBlock: React.FC<BlockProps> = ({ block, updateBlock, addBloc
   const getPlaceholder = () => {
     if (block.type === 'h1') return 'Heading 1';
     if (block.type === 'h2') return 'Heading 2';
-    if (block.type === 'text') return "Type '/' for commands";
+    if (block.type === 'text') return "Type here";
     return '';
   };
 

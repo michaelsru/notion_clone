@@ -6,6 +6,7 @@ import { ContentBlock } from './blocks/ContentBlock';
 import { TodoBlock } from './blocks/TodoBlock';
 import { ImageBlock } from './blocks/ImageBlock';
 import { BulletBlock } from './blocks/BulletBlock';
+import { DividerBlock } from './blocks/DividerBlock';
 import { BlockWrapper } from './blocks/BlockWrapper';
 
 // Registry Pattern: easy to extend
@@ -17,7 +18,7 @@ const BlockComponents: Record<BlockType, React.FC<BlockProps>> = {
   todo: TodoBlock,
   image: ImageBlock,
   bullet: BulletBlock,
-  divider: () => <hr className="my-4 border-gray-200" />
+  divider: DividerBlock,
 };
 
 export const BlockRenderer: React.FC<BlockProps> = (props) => {
