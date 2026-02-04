@@ -1,0 +1,5 @@
+{
+  "name": "React Notion Clone",
+  "description": "A block-based document editor with polymorphic data model, markdown shortcuts, and local persistence.",
+  "requestFramePermissions": []
+}
