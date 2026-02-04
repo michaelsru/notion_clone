@@ -14,7 +14,7 @@ const App: React.FC = () => {
             suppressContentEditableWarning
             data-placeholder="Untitled"
           >
-            Engineering Onboarding
+            Engineering Onboarding - Michael Ru
           </h1>
         </header>
         <Editor />
