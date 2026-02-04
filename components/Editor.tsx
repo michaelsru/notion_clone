@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -18,6 +18,8 @@ import { Block, BlockType } from '../types';
 import { generateId } from '../utils/uid';
 import { BlockRenderer } from './BlockRenderer';
 
+const API_BASE = '/api';
+
 const INITIAL_BLOCKS: Block[] = [
   { id: '1', type: 'h1', content: 'Welcome to React Notion', properties: {}, order: 1000, updatedAt: Date.now() },
   { id: '2', type: 'text', content: 'This is a clone built in 60 minutes.', properties: {}, order: 2000, updatedAt: Date.now() },
@@ -33,29 +35,81 @@ export const Editor: React.FC = () => {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  // State: Local Draft
-  const [blocks, setBlocks] = useState<Block[]>(() => {
-    const saved = localStorage.getItem('notion-clone-blocks');
-    return saved ? JSON.parse(saved) : INITIAL_BLOCKS;
-  });
-
+  const [blocks, setBlocks] = useState<Block[]>([]);
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
 
-  // Persistence Strategy: Auto-save on change
-  // In a real app, use useDebounce here to avoid slamming API
+  // Track pending updates for debouncing
+  const pendingUpdates = useRef<Map<string, Partial<Block>>>(new Map());
+  const updateTimeout = useRef<number | null>(null);
+
+  // Load blocks from API on mount
   useEffect(() => {
-    localStorage.setItem('notion-clone-blocks', JSON.stringify(blocks));
-    // Here we would call API: await api.saveBlocks(blocks);
-  }, [blocks]);
+    const loadBlocks = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/blocks`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data.length > 0) {
+            setBlocks(data);
+          } else {
+            // Seed with initial blocks if empty
+            for (const block of INITIAL_BLOCKS) {
+              await fetch(`${API_BASE}/blocks`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(block),
+              });
+            }
+            setBlocks(INITIAL_BLOCKS);
+          }
+        }
+      } catch (error) {
+        console.error('Failed to load blocks:', error);
+        setBlocks(INITIAL_BLOCKS);
+      } finally {
+        setIsLoading(false);
+      }
+    };
+    loadBlocks();
+  }, []);
+
+  // Flush pending updates to API (debounced)
+  const flushUpdates = useCallback(async () => {
+    const updates = new Map(pendingUpdates.current);
+    pendingUpdates.current.clear();
+
+    for (const [id, data] of updates.entries()) {
+      try {
+        await fetch(`${API_BASE}/blocks/${id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(data),
+        });
+      } catch (error) {
+        console.error('Failed to update block:', error);
+      }
+    }
+  }, []);
 
   // Handle drag end - reorder blocks
-  const handleDragEnd = useCallback((event: DragEndEvent) => {
+  const handleDragEnd = useCallback(async (event: DragEndEvent) => {
     const { active, over } = event;
     if (over && active.id !== over.id) {
       setBlocks((prev) => {
         const oldIndex = prev.findIndex((b) => b.id === active.id);
         const newIndex = prev.findIndex((b) => b.id === over.id);
-        return arrayMove(prev, oldIndex, newIndex);
+        const newBlocks = arrayMove(prev, oldIndex, newIndex);
+
+        // Update orders and sync to API
+        const orders = newBlocks.map((b, i) => ({ id: b.id, order: (i + 1) * 1000 }));
+        fetch(`${API_BASE}/blocks/reorder`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ orders }),
+        }).catch(console.error);
+
+        return newBlocks.map((b, i) => ({ ...b, order: (i + 1) * 1000 }));
       });
     }
   }, []);
@@ -64,15 +118,22 @@ export const Editor: React.FC = () => {
 
   const updateBlock = useCallback((id: string, data: Partial<Block>) => {
     setBlocks(prev => prev.map(b => b.id === id ? { ...b, ...data, updatedAt: Date.now() } : b));
-  }, []);
 
-  const addBlock = useCallback((afterId: string, type: BlockType = 'text') => {
+    // Queue update for debounced sync
+    const existing = pendingUpdates.current.get(id) || {};
+    pendingUpdates.current.set(id, { ...existing, ...data });
+
+    if (updateTimeout.current) clearTimeout(updateTimeout.current);
+    updateTimeout.current = window.setTimeout(flushUpdates, 500);
+  }, [flushUpdates]);
+
+  const addBlock = useCallback(async (afterId: string, type: BlockType = 'text') => {
     const newBlock: Block = {
       id: generateId(),
       type,
       content: '',
       properties: {},
-      order: 0, // In real app, calculate mid-point order
+      order: Date.now(),
       updatedAt: Date.now()
     };
 
@@ -83,18 +144,33 @@ export const Editor: React.FC = () => {
       return newBlocks;
     });
     setFocusedId(newBlock.id);
+
+    // Sync to API
+    try {
+      await fetch(`${API_BASE}/blocks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(newBlock),
+      });
+    } catch (error) {
+      console.error('Failed to create block:', error);
+    }
   }, []);
 
-  const removeBlock = useCallback((id: string) => {
+  const removeBlock = useCallback(async (id: string) => {
     setBlocks(prev => {
       const index = prev.findIndex(b => b.id === id);
-      if (index <= 0) return prev; // Don't delete first block if it's the only one (optional logic)
-
-      // Focus previous before deleting
+      if (index <= 0) return prev;
       if (index > 0) setFocusedId(prev[index - 1].id);
-
       return prev.filter(b => b.id !== id);
     });
+
+    // Sync to API
+    try {
+      await fetch(`${API_BASE}/blocks/${id}`, { method: 'DELETE' });
+    } catch (error) {
+      console.error('Failed to delete block:', error);
+    }
   }, []);
 
   const focusPrevious = useCallback((id: string) => {
@@ -106,6 +182,10 @@ export const Editor: React.FC = () => {
     const index = blocks.findIndex(b => b.id === id);
     if (index < blocks.length - 1) setFocusedId(blocks[index + 1].id);
   }, [blocks]);
+
+  if (isLoading) {
+    return <div className="text-gray-400 py-8">Loading...</div>;
+  }
 
   return (
     <DndContext
@@ -136,10 +216,15 @@ export const Editor: React.FC = () => {
                 const lastId = blocks[blocks.length - 1].id;
                 addBlock(lastId);
               } else {
-                // If completely empty, recover
                 const newId = generateId();
-                setBlocks([{ id: newId, type: 'text', content: '', properties: {}, order: 1000, updatedAt: Date.now() }]);
+                const newBlock: Block = { id: newId, type: 'text', content: '', properties: {}, order: 1000, updatedAt: Date.now() };
+                setBlocks([newBlock]);
                 setFocusedId(newId);
+                fetch(`${API_BASE}/blocks`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify(newBlock),
+                }).catch(console.error);
               }
             }}
           ></div>

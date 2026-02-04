@@ -20,4 +20,4 @@ CREATE TABLE IF NOT EXISTS blocks (
   FOREIGN KEY(page_id) REFERENCES pages(id) ON DELETE CASCADE
 );
 
-CREATE INDEX idx_page_order ON blocks(page_id, block_order);
+CREATE INDEX IF NOT EXISTS idx_page_order ON blocks(page_id, block_order);
